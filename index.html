@@ -20,6 +20,16 @@ dialog{border:1px solid var(--line);border-radius:18px;background:#1b2230;color:
 .link-info small{white-space:normal;overflow:visible;text-overflow:clip;font-size:12px;overflow-wrap:anywhere;margin-top:2px}
 .favicon{width:40px;height:40px}.favicon img{width:26px;height:26px}
 @media(max-width:650px){.link-grid{grid-template-columns:1fr!important}}
+/* alarms */
+.badge{display:inline-block;min-width:18px;padding:0 6px;margin-left:5px;border-radius:999px;background:var(--accent);color:#10131a;font-size:11px;font-weight:700;line-height:18px;text-align:center}
+.alarm-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);margin-top:8px}
+.alarm-row strong{display:block;overflow-wrap:anywhere}.alarm-row small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+#alarmList{margin-top:6px}.alarm-msg{color:#ffb4b4;font-size:13px;min-height:18px}
+.ring-box{padding:26px 22px;text-align:center}.ring-icon{font-size:46px;display:inline-block;animation:ringshake .9s ease-in-out infinite}
+.ring-reason{font-size:21px;font-weight:650;margin:10px 0 4px;overflow-wrap:anywhere}.ring-when{color:var(--muted);font-size:13px}
+.ring-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:20px}.ring-actions .small-btn{padding:10px 18px;font-size:14px}
+@keyframes ringshake{0%,100%{transform:rotate(0)}20%{transform:rotate(14deg)}40%{transform:rotate(-14deg)}60%{transform:rotate(10deg)}80%{transform:rotate(-8deg)}}
+@media(prefers-reduced-motion:reduce){.ring-icon{animation:none}}
 </style>
 </head>
 <body>
@@ -28,6 +38,7 @@ dialog{border:1px solid var(--line);border-radius:18px;background:#1b2230;color:
     <div class="brand"><div class="mark">✦</div><div><h1 id="dashTitle">MY DASHBOARD</h1><small>Your corner of the internet</small></div></div>
     <div class="top-actions">
       <button class="icon-btn" id="addLinkTop" title="Add website">＋ <span class="label">Add link</span></button>
+      <button class="icon-btn" id="alarmBtn" title="Set alarm">⏰ <span class="label">Alarm</span><span class="badge" id="alarmBadge" hidden>0</span></button>
       <button class="icon-btn" id="settingsBtn" title="Settings">⚙ <span class="label">Settings</span></button>
     </div>
   </header>
@@ -73,6 +84,31 @@ dialog{border:1px solid var(--line);border-radius:18px;background:#1b2230;color:
     <p class="muted">Weather uses a public weather service. Your location is only used to request the forecast.</p>
   </div>
   <div class="modal-actions"><button class="small-btn" data-close="settingsDialog">Cancel</button><button class="small-btn primary" id="saveSettings">Save settings</button></div>
+</dialog>
+<dialog id="alarmDialog">
+  <div class="modal-head"><h2>Set alarm</h2><button class="close" data-close="alarmDialog">×</button></div>
+  <form id="alarmForm">
+    <div class="modal-body">
+      <div class="field"><label for="alarmDate">Date</label><input type="date" id="alarmDate" required></div>
+      <div class="field"><label for="alarmTime">Time</label><input type="time" id="alarmTime" required></div>
+      <div class="field"><label for="alarmReason">Reason</label><input id="alarmReason" placeholder="e.g. Join the guild boss" maxlength="80" required></div>
+      <div class="field"><label for="alarmSnooze">Snooze</label>
+        <select id="alarmSnooze"><option value="0">Off (no snooze button)</option><option value="5">5 minutes</option><option value="10" selected>10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option></select>
+      </div>
+      <div class="alarm-msg" id="alarmMsg" role="status"></div>
+      <p class="muted">Alarms ring while this dashboard is open in a browser tab. If the time passes while it is closed, the alarm rings as soon as you open it again.</p>
+      <div id="alarmList"></div>
+    </div>
+    <div class="modal-actions"><button type="button" class="small-btn" data-close="alarmDialog">Close</button><button class="small-btn primary" type="submit">Set alarm</button></div>
+  </form>
+</dialog>
+<dialog id="ringDialog" aria-labelledby="ringReason">
+  <div class="ring-box">
+    <div class="ring-icon" aria-hidden="true">⏰</div>
+    <div class="ring-reason" id="ringReason"></div>
+    <div class="ring-when" id="ringWhen"></div>
+    <div class="ring-actions"><button type="button" class="small-btn" id="ringSnooze">Snooze</button><button type="button" class="small-btn primary" id="ringDismiss">Dismiss</button></div>
+  </div>
 </dialog>
 <div class="toast" id="toast"></div>
 <script>
@@ -161,6 +197,98 @@ document.getElementById('importFile').onchange=e=>{const f=e.target.files[0];if(
 async function fetchWeather(){const place=data.weatherLocation;if(!place){document.getElementById('weatherText').textContent='Set your location in Settings';return}document.getElementById('weatherText').textContent='Loading weather…';try{const g=await fetch('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(place)+'&count=1&language=en&format=json');const gj=await g.json();if(!gj.results?.length)throw Error('Location not found');const p=gj.results[0];const w=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=temperature_2m,weather_code&timezone=auto`);const j=await w.json(),c=j.current,code=c.weather_code;const desc=code===0?'Clear sky':code<=3?'Partly cloudy':code<=48?'Fog':code<=67?'Rain':code<=77?'Snow':code<=82?'Rain showers':code<=86?'Snow showers':'Thunderstorm';document.getElementById('weatherTemp').textContent=Math.round(c.temperature_2m)+'°C';document.getElementById('weatherText').textContent=desc+' · '+p.name;document.getElementById('weatherIcon').textContent=code===0?'☀️':code<=3?'🌤️':code<=48?'🌫️':code<=67||code<=82?'🌧️':code<=77||code<=86?'🌨️':'⛈️'}catch{document.getElementById('weatherText').textContent='Weather unavailable · Check location or connection'}}
 document.getElementById('refreshWeather').onclick=fetchWeather;
 updateClock();setInterval(updateClock,15000);render();applyWallpaper();fetchWeather();
+</script>
+<script>
+(function(){
+  const $=id=>document.getElementById(id), MIN=60000;
+  function alarms(){if(!Array.isArray(data.alarms))data.alarms=[];return data.alarms}
+  function persist(){localStorage.setItem(KEY,JSON.stringify(data))}
+  const two=n=>String(n).padStart(2,'0');
+  const localDate=d=>d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate());
+  const localTime=d=>two(d.getHours())+':'+two(d.getMinutes());
+  function whenOf(dateStr,timeStr){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)||!/^\d{2}:\d{2}$/.test(timeStr))return NaN;
+    const [y,m,d]=dateStr.split('-').map(Number),[h,mi]=timeStr.split(':').map(Number);
+    return new Date(y,m-1,d,h,mi,0,0).getTime();
+  }
+  function fmtTime(ms){const f=data.timeFormat==='24'?{hour:'2-digit',minute:'2-digit',hour12:false}:{hour:'numeric',minute:'2-digit',hour12:true};return new Intl.DateTimeFormat(undefined,f).format(new Date(ms))}
+  function fmtDay(ms){const d=new Date(ms);if(localDate(d)===localDate(new Date()))return 'Today';if(localDate(d)===localDate(new Date(Date.now()+864e5)))return 'Tomorrow';return new Intl.DateTimeFormat(undefined,{weekday:'short',month:'short',day:'numeric'}).format(d)}
+  function inText(ms){
+    const m=Math.max(0,Math.round((ms-Date.now())/MIN));
+    if(m<1)return 'in under a minute';if(m<60)return 'in '+m+' min';
+    const h=Math.floor(m/60);if(h<24)return 'in '+h+'h'+(m%60?' '+(m%60)+'m':'');
+    const d=Math.floor(h/24);return 'in '+d+' day'+(d>1?'s':'')+(h%24?' '+(h%24)+'h':'');
+  }
+
+  function renderAlarms(){
+    const list=alarms().slice().sort((a,b)=>a.at-b.at);
+    $('alarmBadge').textContent=list.length;$('alarmBadge').hidden=!list.length;
+    $('alarmList').innerHTML=list.length?list.map(a=>`<div class="alarm-row"><div><strong>${esc(a.reason)}</strong><small>${fmtDay(a.at)} · ${fmtTime(a.at)} · ${inText(a.at)}${a.snooze?' · snooze '+a.snooze+' min':' · no snooze'}${a.snoozed?' · snoozed '+a.snoozed+'×':''}</small></div><button type="button" class="small-btn" data-del="${esc(a.id)}" title="Delete alarm">×</button></div>`).join(''):'<div class="empty">No alarms set yet.</div>';
+  }
+
+  /* sound, notification and title flash */
+  let audio=null,ringing=null,beepTimer=null,titleTimer=null;const baseTitle=document.title;
+  function unlockAudio(){try{if(!audio){const AC=window.AudioContext||window.webkitAudioContext;if(AC)audio=new AC()}if(audio&&audio.state==='suspended')audio.resume()}catch(e){}}
+  document.addEventListener('pointerdown',unlockAudio);
+  function beep(){
+    if(navigator.vibrate)try{navigator.vibrate([250,120,250])}catch(e){}
+    if(!audio||audio.state!=='running')return;
+    const t=audio.currentTime;
+    [0,.28,.56].forEach((o,i)=>{const osc=audio.createOscillator(),g=audio.createGain();osc.type='square';osc.frequency.value=i===1?660:880;g.gain.setValueAtTime(.0001,t+o);g.gain.exponentialRampToValueAtTime(.16,t+o+.02);g.gain.exponentialRampToValueAtTime(.0001,t+o+.22);osc.connect(g);g.connect(audio.destination);osc.start(t+o);osc.stop(t+o+.24)});
+  }
+  function askNotify(){try{if('Notification' in window&&Notification.permission==='default')Notification.requestPermission()}catch(e){}}
+  function notify(a){try{if('Notification' in window&&Notification.permission==='granted'){const n=new Notification('⏰ '+a.reason,{body:fmtDay(a.at)+' · '+fmtTime(a.at),tag:a.id,requireInteraction:true});n.onclick=()=>{window.focus();n.close()}}}catch(e){}}
+
+  function ring(a){
+    ringing=a;
+    const late=Date.now()-a.at>2*MIN;
+    $('ringReason').textContent=a.reason;
+    $('ringWhen').textContent=(late?'Missed while the page was closed. ':'')+fmtDay(a.at)+' · '+fmtTime(a.at);
+    $('ringSnooze').hidden=!a.snooze;$('ringSnooze').textContent='Snooze '+a.snooze+' min';
+    unlockAudio();
+    if(!$('ringDialog').open)$('ringDialog').showModal();
+    beep();beepTimer=setInterval(beep,1600);
+    let on=false;titleTimer=setInterval(()=>{on=!on;document.title=on?'⏰ '+a.reason:baseTitle},900);
+    notify(a);
+  }
+  function stopRing(){clearInterval(beepTimer);clearInterval(titleTimer);document.title=baseTitle;if($('ringDialog').open)$('ringDialog').close();ringing=null}
+  function tick(){
+    if(ringing)return;
+    const due=alarms().filter(a=>a.at<=Date.now()).sort((a,b)=>a.at-b.at)[0];
+    if(due)ring(due);
+  }
+  $('ringDialog').addEventListener('cancel',e=>e.preventDefault());
+  $('ringDismiss').onclick=()=>{if(!ringing)return;data.alarms=alarms().filter(a=>a.id!==ringing.id);persist();stopRing();renderAlarms();tick()};
+  $('ringSnooze').onclick=()=>{if(!ringing||!ringing.snooze)return;const a=alarms().find(x=>x.id===ringing.id);if(a){a.at=Date.now()+a.snooze*MIN;a.snoozed=(a.snoozed||0)+1;persist();toast('Snoozed for '+a.snooze+' min')}stopRing();renderAlarms()};
+
+  /* the Set alarm window */
+  $('alarmBtn').onclick=()=>{
+    const d=new Date(Date.now()+5*MIN);
+    $('alarmDate').value=localDate(d);$('alarmTime').value=localTime(d);$('alarmReason').value='';$('alarmMsg').textContent='';
+    renderAlarms();$('alarmDialog').showModal();
+  };
+  $('alarmForm').addEventListener('submit',e=>{
+    e.preventDefault();
+    const at=whenOf($('alarmDate').value,$('alarmTime').value),reason=$('alarmReason').value.trim();
+    if(isNaN(at)){$('alarmMsg').textContent='Please choose a date and a time.';return}
+    if(at<=Date.now()){$('alarmMsg').textContent='Please choose a time in the future.';return}
+    if(!reason){$('alarmMsg').textContent='Please type a reason.';return}
+    alarms().push({id:id(),at,reason,snooze:Number($('alarmSnooze').value)||0,snoozed:0});
+    persist();unlockAudio();askNotify();renderAlarms();
+    $('alarmReason').value='';$('alarmMsg').textContent='';
+    toast('Alarm set for '+fmtDay(at)+' at '+fmtTime(at));
+  });
+  $('alarmList').addEventListener('click',e=>{
+    const b=e.target.closest('button[data-del]');if(!b)return;
+    data.alarms=alarms().filter(a=>a.id!==b.dataset.del);persist();renderAlarms();toast('Alarm deleted');
+  });
+
+  let n=0;
+  setInterval(()=>{tick();if(++n%30===0&&$('alarmDialog').open)renderAlarms()},1000);
+  document.addEventListener('visibilitychange',tick);window.addEventListener('focus',tick);
+  renderAlarms();tick();
+  /*TEST_HOOK*/
+})();
 </script>
 </body>
 </html>
