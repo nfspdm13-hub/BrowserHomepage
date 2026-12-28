@@ -86,9 +86,11 @@ dialog{border:1px solid var(--line);border-radius:18px;background:#1b2230;color:
   <div class="modal-actions"><button class="small-btn" data-close="settingsDialog">Cancel</button><button class="small-btn primary" id="saveSettings">Save settings</button></div>
 </dialog>
 <dialog id="alarmDialog">
-  <div class="modal-head"><h2>Set alarm</h2><button class="close" data-close="alarmDialog">×</button></div>
+  <div class="modal-head"><h2>Alarms</h2><button class="close" data-close="alarmDialog">×</button></div>
   <form id="alarmForm">
     <div class="modal-body">
+      <div><strong>My presets</strong><div class="muted">Press Add to use one today.</div><div id="presetList"></div></div>
+      <strong>New alarm or preset</strong>
       <div class="field"><label for="alarmDate">Date</label><input type="date" id="alarmDate" required></div>
       <div class="field"><label for="alarmTime">Time</label><input type="time" id="alarmTime" required></div>
       <div class="field"><label for="alarmReason">Reason</label><input id="alarmReason" placeholder="e.g. Join the guild boss" maxlength="80" required></div>
@@ -97,9 +99,10 @@ dialog{border:1px solid var(--line);border-radius:18px;background:#1b2230;color:
       </div>
       <div class="alarm-msg" id="alarmMsg" role="status"></div>
       <p class="muted">Alarms ring while this dashboard is open in a browser tab. If the time passes while it is closed, the alarm rings as soon as you open it again.</p>
+      <strong>Upcoming alarms</strong>
       <div id="alarmList"></div>
     </div>
-    <div class="modal-actions"><button type="button" class="small-btn" data-close="alarmDialog">Close</button><button class="small-btn primary" type="submit">Set alarm</button></div>
+    <div class="modal-actions"><button type="button" class="small-btn" data-close="alarmDialog">Close</button><button type="button" class="small-btn" id="savePreset">Save as preset</button><button class="small-btn primary" type="submit">Set alarm</button></div>
   </form>
 </dialog>
 <dialog id="ringDialog" aria-labelledby="ringReason">
@@ -220,7 +223,52 @@ updateClock();setInterval(updateClock,15000);render();applyWallpaper();fetchWeat
     const d=Math.floor(h/24);return 'in '+d+' day'+(d>1?'s':'')+(h%24?' '+(h%24)+'h':'');
   }
 
+  /* presets: saved once, added to today when wanted */
+  function presets(){if(!Array.isArray(data.presets))data.presets=[];return data.presets}
+  const todayAlarm=p=>alarms().find(a=>a.presetId===p.id&&a.day===localDate(new Date()));
+  let showPassed=false;
+  function renderPresets(){
+    const all=presets().slice().sort((a,b)=>a.time.localeCompare(b.time)),today=localDate(new Date());
+    const isPassed=p=>!todayAlarm(p)&&whenOf(today,p.time)<=Date.now();
+    const passedCount=all.filter(isPassed).length,list=showPassed?all:all.filter(p=>!isPassed(p));
+    $('presetList').innerHTML=list.length?list.map(p=>{
+      const at=whenOf(today,p.time),added=todayAlarm(p),passed=!added&&at<=Date.now();
+      const status=added?' · added for today':passed?' · time has passed today':'';
+      const btn=added?'<button type="button" class="small-btn" data-act="remove">Remove</button>':`<button type="button" class="small-btn primary" data-act="add"${passed?' disabled':''}>Add</button>`;
+      return `<div class="alarm-row" data-id="${esc(p.id)}"><div><strong>${esc(p.reason)}</strong><small>${fmtTime(at)}${p.snooze?' · snooze '+p.snooze+' min':' · no snooze'}${status}</small></div><div class="actions">${btn}<button type="button" class="small-btn" data-act="delete" title="Delete preset" aria-label="Delete preset">🗑</button></div></div>`;
+    }).join(''):`<div class="empty">${all.length?'No presets left for today.':'No presets yet. Fill in a time and reason below, then press "Save as preset".'}</div>`;
+    if(passedCount)$('presetList').insertAdjacentHTML('beforeend',`<button type="button" class="small-btn" data-toggle style="margin-top:8px">${showPassed?'Hide':'Show'} passed (${passedCount})</button>`);
+  }
+  $('savePreset').onclick=()=>{
+    const time=$('alarmTime').value,reason=$('alarmReason').value.trim();
+    if(!time){$('alarmMsg').textContent='Please choose a time.';return}
+    if(!reason){$('alarmMsg').textContent='Please type a reason.';return}
+    if(presets().some(p=>p.time===time&&p.reason===reason)){$('alarmMsg').textContent='That preset is already in your list.';return}
+    presets().push({id:id(),time,reason,snooze:Number($('alarmSnooze').value)||0});
+    persist();if(whenOf(localDate(new Date()),time)<=Date.now())toast('Preset saved. It will show again tomorrow');else toast('Preset saved');renderPresets();$('alarmReason').value='';$('alarmMsg').textContent='';
+  };
+  $('presetList').addEventListener('click',e=>{
+    if(e.target.closest('[data-toggle]')){showPassed=!showPassed;renderPresets();return}
+    const b=e.target.closest('button[data-act]');if(!b)return;
+    const p=presets().find(x=>x.id===b.closest('[data-id]').dataset.id);if(!p)return;
+    const act=b.dataset.act,added=todayAlarm(p);
+    if(act==='add'&&!added){
+      const day=localDate(new Date()),at=whenOf(day,p.time);
+      if(at<=Date.now()){renderPresets();toast('That time has already passed today');return}
+      alarms().push({id:id(),at,reason:p.reason,snooze:p.snooze,snoozed:0,presetId:p.id,day});
+      unlockAudio();askNotify();toast('Added for today');
+    }else if(act==='remove'&&added){
+      data.alarms=alarms().filter(a=>a!==added);toast('Removed from today');
+    }else if(act==='delete'){
+      if(!confirm(`Delete the preset "${p.reason}"?`))return;
+      if(added)data.alarms=alarms().filter(a=>a!==added);
+      data.presets=presets().filter(x=>x!==p);toast('Preset deleted');
+    }
+    persist();renderAlarms();
+  });
+
   function renderAlarms(){
+    renderPresets();
     const list=alarms().slice().sort((a,b)=>a.at-b.at);
     $('alarmBadge').textContent=list.length;$('alarmBadge').hidden=!list.length;
     $('alarmList').innerHTML=list.length?list.map(a=>`<div class="alarm-row"><div><strong>${esc(a.reason)}</strong><small>${fmtDay(a.at)} · ${fmtTime(a.at)} · ${inText(a.at)}${a.snooze?' · snooze '+a.snooze+' min':' · no snooze'}${a.snoozed?' · snoozed '+a.snoozed+'×':''}</small></div><button type="button" class="small-btn" data-del="${esc(a.id)}" title="Delete alarm">×</button></div>`).join(''):'<div class="empty">No alarms set yet.</div>';
