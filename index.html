@@ -114,7 +114,7 @@ dialog{border:1px solid var(--line);border-radius:18px;background:#1b2230;color:
     <div class="ring-icon" aria-hidden="true">⏰</div>
     <div class="ring-reason" id="ringReason"></div>
     <div class="ring-when" id="ringWhen"></div>
-    <div class="ring-actions"><button type="button" class="small-btn" id="ringSnooze">Snooze</button><button type="button" class="small-btn primary" id="ringDismiss">Dismiss</button></div>
+    <div class="ring-actions"><button type="button" class="small-btn" id="ringSnooze">Snooze</button><button type="button" class="small-btn" id="ringStop">Stop Alarm</button><button type="button" class="small-btn primary" id="ringDismiss">Dismiss</button></div>
   </div>
 </dialog>
 <div class="toast" id="toast"></div>
@@ -325,6 +325,7 @@ updateClock();setInterval(updateClock,15000);render();applyWallpaper();fetchWeat
 
   function ring(a){
     ringing=a;
+    $('ringStop').disabled=false;$('ringStop').textContent='Stop Alarm';
     const late=Date.now()-a.at>2*MIN;
     $('ringReason').textContent=a.reason;
     $('ringWhen').textContent=(late?'Missed while the page was closed. ':'')+fmtDay(a.at)+' · '+fmtTime(a.at);
@@ -335,7 +336,9 @@ updateClock();setInterval(updateClock,15000);render();applyWallpaper();fetchWeat
     let on=false;titleTimer=setInterval(()=>{on=!on;document.title=on?'⏰ '+a.reason:baseTitle},900);
     notify(a);
   }
-  function stopRing(){clearInterval(beepTimer);clearInterval(titleTimer);document.title=baseTitle;if($('ringDialog').open)$('ringDialog').close();ringing=null}
+  function silence(){clearInterval(beepTimer);clearInterval(titleTimer);document.title=baseTitle;if(navigator.vibrate)try{navigator.vibrate(0)}catch(e){}}
+  $('ringStop').onclick=()=>{silence();$('ringStop').disabled=true;$('ringStop').textContent='Alarm stopped'};
+  function stopRing(){silence();if($('ringDialog').open)$('ringDialog').close();ringing=null}
   function tick(){
     if(ringing)return;
     const due=alarms().filter(a=>a.at<=Date.now()).sort((a,b)=>a.at-b.at)[0];
